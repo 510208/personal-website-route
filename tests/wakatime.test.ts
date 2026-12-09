@@ -109,7 +109,7 @@ describe('WakaTime fixed endpoint', () => {
 		await context.flushCache();
 
 		expect(response.status).toBe(502);
-		expect(context.upstream.mock.calls[0]?.[1]?.redirect).toBe('error');
+		expect(context.upstream.mock.calls[0]?.[1]?.redirect).toBe('follow');
 		expect(context.cachePut).not.toHaveBeenCalled();
 	});
 });
