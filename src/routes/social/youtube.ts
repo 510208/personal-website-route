@@ -67,7 +67,7 @@ app.all('*', async (c) => {
 
 	let response: Response;
 	try {
-		response = await fetch(url, { method: endpoint.method, redirect: 'error' });
+		response = await fetch(url, { method: endpoint.method });
 	} catch {
 		return c.text('YouTube upstream request failed', 502);
 	}
