@@ -41,7 +41,6 @@ app.get('*', async (c) => {
 	let response: Response;
 
 	try {
-		console.log('GET:', url);
 		response = await fetch(url, {
 			method: 'GET',
 		});
