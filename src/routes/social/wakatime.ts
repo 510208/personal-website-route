@@ -36,13 +36,16 @@ app.use('*', async (c, next) => {
 app.use('*', cache({ ttl: CACHE_TTL }));
 
 app.get('*', async (c) => {
-	const url = `${WAKATIME_URL}?api_key=${c.env.WAKATIME_API_KEY}`;
+	const url = `${WAKATIME_URL}`;
 
 	let response: Response;
 
 	try {
 		response = await fetch(url, {
 			method: 'GET',
+			headers: {
+				Authorization: `Basic ${btoa(`${c.env.WAKATIME_API_KEY}:`)}`,
+			},
 		});
 	} catch {
 		return c.text('WakaTime upstream request failed', 502);
