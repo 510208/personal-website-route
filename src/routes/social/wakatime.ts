@@ -47,8 +47,19 @@ app.get('*', async (c) => {
 				Authorization: `Basic ${btoa(`${c.env.WAKATIME_API_KEY}:`)}`,
 			},
 		});
-	} catch {
-		return c.text('WakaTime upstream request failed', 502);
+	} catch (error) {
+		console.error('[WakaTime] Upstream fetch failed:', {
+			name: error instanceof Error ? error.name : 'UnknownError',
+			message: error instanceof Error ? error.message : String(error),
+			url,
+		});
+
+		return c.json(
+			{
+				error: 'WakaTime upstream request failed',
+			},
+			502,
+		);
 	}
 
 	const body = await response.text();
