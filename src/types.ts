@@ -12,6 +12,7 @@ export type Bindings = {
 	UPTIME_KUMA_STATUS_PAGE: string;
 	UPTIME_KUMA_API_TOKEN: string;
 	THREADS_STORE: KVNamespace;
+	LISTENBRAINZ_USERNAME: string;
 };
 
 export type AppEnv = {

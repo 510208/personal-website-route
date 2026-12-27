@@ -41,3 +41,4 @@ crons = ["0 0 1,11,21 * *"]
 UPTIME_KUMA_URL = "https://up.samhacker.xyz"
 UPTIME_KUMA_STATUS_PAGE = 'main'
 CWA_ALLOWED_DATASETS = "F-D0047-073,F-D0047-093"
+LISTENBRAINZ_USERNAME = "samhacker"
