@@ -16,6 +16,12 @@ type ListenBrainzListen = {
 		artist_name?: string;
 		release_name?: string;
 		additional_info?: Record<string, unknown>;
+		mbid_mapping?: {
+			release_mbid?: string;
+			release_group_mbid?: string;
+			caa_id?: number;
+			caa_release_mbid?: string;
+		};
 	};
 };
 
@@ -25,6 +31,120 @@ type ListenBrainzResponse = {
 		playing_now?: boolean;
 	};
 };
+
+type ITunesSearchResponse = {
+	results?: Array<{
+		artistName?: string;
+		collectionName?: string;
+		trackName?: string;
+		artworkUrl100?: string;
+	}>;
+};
+
+function normalizeText(value: string): string {
+	return value
+		.normalize('NFKC')
+		.toLowerCase()
+		.replace(/[^\p{L}\p{N}]/gu, '');
+}
+
+async function resolveCover(listen: ListenBrainzListen): Promise<string | null> {
+	const metadata = listen.track_metadata;
+
+	if (!metadata) {
+		return null;
+	}
+
+	const mapping = metadata.mbid_mapping;
+
+	// 1. 優先使用 ListenBrainz 提供的 Cover Art Archive 資訊。
+	if (mapping?.caa_id && mapping.caa_release_mbid && /^\d+$/.test(String(mapping.caa_id))) {
+		return `https://coverartarchive.org/release/${encodeURIComponent(mapping.caa_release_mbid)}/${mapping.caa_id}-250.jpg`;
+	}
+
+	// 2. 使用 MusicBrainz Release ID 嘗試取得封面。
+	if (mapping?.release_mbid) {
+		return `https://coverartarchive.org/release/${encodeURIComponent(mapping.release_mbid)}/front-250`;
+	}
+
+	// 3. 沒有 MusicBrainz 對應資料時，使用 iTunes 搜尋。
+	const artist = metadata.artist_name;
+	const title = metadata.track_name;
+	const album = metadata.release_name;
+
+	if (!artist || (!album && !title)) {
+		return null;
+	}
+
+	const term = [artist, album ?? title].join(' ');
+	const searchUrl = new URL('https://itunes.apple.com/search');
+
+	searchUrl.search = new URLSearchParams({
+		term,
+		entity: 'album',
+		limit: '5',
+	}).toString();
+
+	try {
+		const cacheKey = new Request(searchUrl.toString());
+		const cached = await caches.default.match(cacheKey);
+
+		let data: ITunesSearchResponse;
+
+		if (cached) {
+			data = (await cached.json()) as ITunesSearchResponse;
+		} else {
+			const response = await fetch(searchUrl, {
+				headers: {
+					Accept: 'application/json',
+					'User-Agent': 'SamHacker-Website/1.0 (https://samhacker.xyz)',
+				},
+				signal: AbortSignal.timeout(5000),
+			});
+
+			if (!response.ok) {
+				return null;
+			}
+
+			data = (await response.json()) as ITunesSearchResponse;
+
+			const cacheResponse = new Response(JSON.stringify(data), {
+				headers: {
+					'Content-Type': 'application/json',
+					'Cache-Control': 'public, max-age=86400',
+				},
+			});
+
+			await caches.default.put(cacheKey, cacheResponse);
+		}
+
+		const normalizedArtist = normalizeText(artist);
+		const normalizedAlbum = normalizeText(album ?? title ?? '');
+
+		const matched = data.results?.find((item) => {
+			if (!item.artworkUrl100 || !item.artistName) {
+				return false;
+			}
+
+			const itemArtist = normalizeText(item.artistName);
+			const itemAlbum = normalizeText(item.collectionName ?? '');
+
+			return itemArtist === normalizedArtist && itemAlbum === normalizedAlbum;
+		});
+
+		if (!matched?.artworkUrl100) {
+			return null;
+		}
+
+		return matched.artworkUrl100.replace(/100x100bb/, 600 + 'x' + 600 + 'bb');
+	} catch (error) {
+		console.error('[ListenBrainz] Cover lookup failed:', {
+			message: error instanceof Error ? error.message : String(error),
+		});
+
+		return null;
+	}
+}
 
 function getHttpUrl(value: unknown): string | null {
 	if (typeof value !== 'string') {
@@ -44,7 +164,7 @@ function getHttpUrl(value: unknown): string | null {
 	}
 }
 
-function formatListen(listen: ListenBrainzListen, isPlaying: boolean, username: string) {
+async function formatListen(listen: ListenBrainzListen, isPlaying: boolean, username: string) {
 	const metadata = listen.track_metadata;
 	const additionalInfo = metadata?.additional_info;
 
@@ -53,7 +173,7 @@ function formatListen(listen: ListenBrainzListen, isPlaying: boolean, username: 
 		title: metadata?.track_name ?? null,
 		artist: metadata?.artist_name ?? null,
 		album: metadata?.release_name ?? null,
-		cover: null,
+		cover: await resolveCover(listen),
 		trackUrl: getHttpUrl(additionalInfo?.origin_url ?? additionalInfo?.track_url),
 		listenedAt: typeof listen.listened_at === 'number' ? listen.listened_at : null,
 		profileUrl: `https://listenbrainz.org/user/${encodeURIComponent(username)}/`,
@@ -128,7 +248,7 @@ app.get('*', async (c) => {
 		const currentListen = playingData.payload?.listens?.[0];
 
 		if (currentListen) {
-			return c.json(formatListen(currentListen, true, username));
+			return c.json(await formatListen(currentListen, true, username));
 		}
 
 		// 2. 沒有正在播放的歌曲時，取得最近一筆聆聽紀錄。
@@ -164,7 +284,7 @@ app.get('*', async (c) => {
 		const recentListen = recentData.payload?.listens?.[0];
 
 		if (recentListen) {
-			return c.json(formatListen(recentListen, false, username));
+			return c.json(await formatListen(recentListen, false, username));
 		}
 
 		// 3. 帳號目前沒有任何可顯示的聆聽紀錄。
